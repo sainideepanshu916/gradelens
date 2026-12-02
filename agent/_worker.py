@@ -6,8 +6,8 @@ runs in the app process, and results come back as JSON only — the parent
 never unpickles anything this process produces.
 
 Defence in depth (the parent has already validated the code with ``ast``):
-restricted builtins, CPU-time and file-size limits, an alarm for the
-wall-clock timeout, and a DuckDB connection with external access disabled.
+restricted builtins, platform-supported resource limits, a wall-clock alarm or
+watchdog, and a DuckDB connection with external access disabled.
 """
 
 from __future__ import annotations
@@ -16,13 +16,16 @@ import contextlib
 import io
 import json
 import math
+import os
 import pickle
 import sys
+import threading
 import traceback
 
 MARKER = "__GRADELENS_RESULT__"
 MAX_ROWS = 5000
 MAX_STDOUT = 4000
+_timeout_timer: threading.Timer | None = None
 
 SAFE_BUILTIN_NAMES = (
     "abs", "all", "any", "bin", "bool", "bytes", "callable", "chr", "complex", "dict", "divmod", "enumerate",
@@ -37,7 +40,7 @@ SAFE_BUILTIN_NAMES = (
 def _apply_limits(cpu_seconds: int) -> None:
     try:
         import resource
-    except ImportError:  # Windows: rely on the parent's timeout
+    except ImportError:  # Windows: the parent retains a hard timeout fallback
         return
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))  # writing any regular file kills the process
@@ -51,24 +54,31 @@ def _apply_limits(cpu_seconds: int) -> None:
 
 
 def _start_alarm(seconds: int) -> None:
-    try:
-        import signal
-    except ImportError:
-        return
-    if not hasattr(signal, "SIGALRM"):
-        return
+    global _timeout_timer
+
+    import signal
 
     def _timeout(signum, frame):
         raise TimeoutError(f"Code took longer than {seconds} seconds (possible infinite loop).")
 
-    signal.signal(signal.SIGALRM, _timeout)
-    signal.alarm(seconds)
+    if hasattr(signal, "SIGALRM"):
+        signal.signal(signal.SIGALRM, _timeout)
+        signal.alarm(seconds)
+    else:
+        _timeout_timer = threading.Timer(seconds, os._exit, args=(124,))
+        _timeout_timer.daemon = True
+        _timeout_timer.start()
 
 
 def _stop_alarm() -> None:
-    with contextlib.suppress(ImportError, AttributeError):
-        import signal
+    global _timeout_timer
 
+    import signal
+
+    if _timeout_timer is not None:
+        _timeout_timer.cancel()
+        _timeout_timer = None
+    if hasattr(signal, "SIGALRM"):
         signal.alarm(0)
 
 

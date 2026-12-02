@@ -168,8 +168,9 @@ which rewrites it (up to 3 retries, 6 steps in total). All numbers come from exe
 
 **The sandbox:** code is parsed with Python's `ast` and rejected if it imports anything, touches dunder attributes,
 uses `eval`/`exec`/`open`/`getattr`, or calls file/network methods (`to_csv`, `read_csv`, …). It then runs in a separate
-process with restricted built-ins, no environment variables (so it can't see API keys), CPU/memory/file-size limits and
-a 10-second timeout. SQL runs in DuckDB with external access disabled; only `SELECT`/`WITH` is allowed.
+process with restricted built-ins and no environment variables (so it can't see API keys). POSIX applies CPU,
+memory and file-size limits; Windows uses an in-process watchdog, with a parent timeout as a fallback. SQL runs in
+DuckDB with external access disabled; only `SELECT`/`WITH` is allowed.
 
 **At-risk scoring:** transparent points for failed subjects, internals below pass, low attendance, sharp MST-2 drops,
 narrow passes and absences (details in the app under *How the risk score works*). When the sheet has final results,

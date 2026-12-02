@@ -6,8 +6,8 @@ Layers, outermost first:
    read-only analysis subset *before* it runs (AST and DuckDB parser checks).
 2. Code runs in a separate Python process (``agent/_worker.py``) started in
    isolated mode with an empty environment, so it cannot see API keys.
-3. That process has restricted builtins, CPU / memory / file-size limits and
-   a wall-clock alarm; DuckDB runs with external access disabled.
+3. That process has restricted builtins, platform-supported resource limits,
+   and a wall-clock alarm or watchdog; DuckDB runs with external access disabled.
 4. Results come back as JSON text, never pickles, and the parent kills the
    process if it overruns.
 """
@@ -256,7 +256,12 @@ def execute(
 
 
 def _describe_exit(returncode: int, timeout: int) -> str:
-    signals = {-9: "it used too much memory or time", -24: f"it ran longer than {timeout} seconds of CPU time",
-               -25: "it tried to write a file", -11: "it crashed"}  # fmt: skip
+    signals = {
+        -9: "it used too much memory or time",
+        -24: f"it ran longer than {timeout} seconds of CPU time",
+        -25: "it tried to write a file",
+        -11: "it crashed",
+        124: f"it ran longer than {timeout} seconds",
+    }
     why = signals.get(returncode, f"exit code {returncode}")
     return f"The code was stopped by the sandbox ({why})."
